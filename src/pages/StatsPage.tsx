@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import { supabase, getIsolatedUser } from '../lib/supabase';
 import type { ProductionRecord } from '../types';
 import TrendChart from '../components/TrendChart';
-import SPCChart, { computeSPC } from '../components/SPCChart';
+import SPCChart, { computePChart } from '../components/SPCChart';
 
 
 /* ─── 工具函数 ─── */
@@ -2075,8 +2075,9 @@ export default function StatsPage() {
     value: r.firstPassRate,
     date: r.entryDate,
     seq: r.seq,
+    n: r.actualQty,   // p 图样本量：实际此单总数
   }));
-  const passRateSPC = computeSPC(spcTrendData.map((p) => p.value), 3);
+  const passRateSPC = computePChart(spcTrendData, 3);
   const spcGroupLabels: Record<typeof spcVoltageGroup, string> = {
     all: '全部电压', low: '低压 ≤120V', mid: '中压 160V-400V', high: '高压 ≥400V',
   };
@@ -2544,9 +2545,9 @@ export default function StatsPage() {
       <div className="mt-6 bg-white border border-gray-200 rounded-xl p-5">
         <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
           <div>
-            <h4 className="text-base font-bold text-gray-900">📉 SPC 控制图</h4>
+            <h4 className="text-base font-bold text-gray-900">📉 SPC 控制图（p 图）</h4>
             <p className="text-xs text-gray-500 mt-1">
-              老化、测试良品率过程稳定性监控 · 中心线=均值，控制限=均值 ± 3σ
+              老化、测试良品率过程稳定性监控 · 按不良率与每张单产量计算，控制限随产量浮动、上限天然 ≤100%
             </p>
           </div>
           {/* 电压分组切换 */}
@@ -2577,15 +2578,15 @@ export default function StatsPage() {
         <div className="flex items-center gap-4 text-xs mb-4">
           <div className="text-center">
             <div className="text-gray-500">中心线 CL</div>
-            <div className="text-lg font-bold text-blue-600">{round2(passRateSPC.mean)}%</div>
+            <div className="text-lg font-bold text-blue-600">{round2(passRateSPC.center)}%</div>
           </div>
           <div className="text-center">
-            <div className="text-gray-500">标准差 σ</div>
-            <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.sigma)}</div>
+            <div className="text-gray-500">平均不良率 p̄</div>
+            <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.pBar * 100)}%</div>
           </div>
           <div className="text-center">
-            <div className="text-gray-500">上/下控制限</div>
-            <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.ucl)} / {round2(passRateSPC.lcl)}%</div>
+            <div className="text-gray-500">上/下控制限(均值)</div>
+            <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.avgUCL)} / {round2(passRateSPC.avgLCL)}%</div>
           </div>
           <div className="text-center">
             <div className="text-gray-500">异常点</div>
