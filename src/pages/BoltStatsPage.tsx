@@ -482,14 +482,10 @@ export default function BoltStatsPage() {
 
     // 监听登录/登出事件
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      // 只在真正登录时刷新用户信息。
-      // 忽略 TOKEN_REFRESHED / INITIAL_SESSION：切后台再切回前台时 Supabase 会自动刷新 token
-      // 并触发这两个事件，若响应会导致依赖 isolatedUser 的 init 重新加载数据（"切回来就转圈"）。
-      if (event === 'SIGNED_IN') {
-        getIsolatedUser().then(u => {
-          setIsolatedUser(u);
-        }).catch(() => {});
-      }
+      // 浏览器切后台再切回前台时 Supabase 会自动刷新令牌，可能触发
+      // SIGNED_IN / TOKEN_REFRESHED / INITIAL_SESSION。这些都只是令牌刷新，不是账号切换，
+      // 不能据此 setIsolatedUser（其变化会触发下方 init effect 重新加载数据 → "切回来就转圈"）。
+      // isolatedUser 在上方挂载时已初始化一次，足够使用。
       if (event === 'SIGNED_OUT') {
         setLocalSheets([]);
         setSheetRecords([]);

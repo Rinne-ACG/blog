@@ -1038,12 +1038,10 @@ export default function StatsPage() {
   // 监听登录状态变化，触发重新加载
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      // 只在真正登录时重载数据。
-      // 切到后台再切回前台时 Supabase 会自动刷新 token 并触发 TOKEN_REFRESHED / INITIAL_SESSION，
-      // 若响应这两个事件会导致数据无谓地重新加载（表现为"切回来就转圈"），故忽略。
-      if (event === 'SIGNED_IN') {
-        initRef.current?.();
-      }
+      // 注意：浏览器切到后台再切回前台时，Supabase 会自动刷新令牌，可能触发
+      // SIGNED_IN / TOKEN_REFRESHED / INITIAL_SESSION 等事件。这些都只是令牌刷新，
+      // 不代表用户切换了账号，绝不能据此重载数据（否则表现为"切回来就转圈"）。
+      // 页面数据由上方独立的 init() useEffect 在挂载时加载一次即可；这里只处理真正的登出。
       if (event === 'SIGNED_OUT') {
         setLocalSheets([]);
         setSheetRecords([]);
