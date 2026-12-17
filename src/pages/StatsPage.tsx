@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import { supabase, getIsolatedUser } from '../lib/supabase';
 import type { ProductionRecord } from '../types';
 import TrendChart from '../components/TrendChart';
+import SPCChart, { computeSPC } from '../components/SPCChart';
 
 
 /* ─── 工具函数 ─── */
@@ -2058,6 +2059,9 @@ export default function StatsPage() {
   const passRateAvg = passRateTrendData.length > 0
     ? round2(passRateTrendData.reduce((s, p) => s + p.value, 0) / passRateTrendData.length) : 0;
 
+  // SPC 控制图统计量（当前工作表老化、测试良品率）
+  const passRateSPC = computeSPC(passRateTrendData.map((p) => p.value), 3);
+
   const voltageDistribution = [
     { label: '≤120V（低压）',   count: lowVoltageRecords.length },
     { label: '160V-400V（中压）', count: midVoltageRecords.length },
@@ -2510,6 +2514,48 @@ export default function StatsPage() {
             unit="%"
             yMax={100}
             height={320}
+            valueLabel="老化测试良品率"
+          />
+        ) : (
+          <div className="flex items-center justify-center h-48 text-gray-400 text-sm">暂无数据，请导入 Excel 或手动录入</div>
+        )}
+      </div>
+
+      {/* ── SPC 控制图 ── */}
+      <div className="mt-6 bg-white border border-gray-200 rounded-xl p-5">
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+          <div>
+            <h4 className="text-base font-bold text-gray-900">📉 SPC 控制图</h4>
+            <p className="text-xs text-gray-500 mt-1">
+              老化、测试良品率过程稳定性监控 · 中心线=均值，控制限=均值 ± 3σ
+            </p>
+          </div>
+          <div className="flex items-center gap-4 text-xs">
+            <div className="text-center">
+              <div className="text-gray-500">中心线 CL</div>
+              <div className="text-lg font-bold text-blue-600">{round2(passRateSPC.mean)}%</div>
+            </div>
+            <div className="text-center">
+              <div className="text-gray-500">标准差 σ</div>
+              <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.sigma)}</div>
+            </div>
+            <div className="text-center">
+              <div className="text-gray-500">上/下控制限</div>
+              <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.ucl)} / {round2(passRateSPC.lcl)}%</div>
+            </div>
+            <div className="text-center">
+              <div className="text-gray-500">异常点</div>
+              <div className={`text-lg font-bold ${passRateSPC.anomalyIndices.size > 0 ? 'text-red-500' : 'text-emerald-600'}`}>{passRateSPC.anomalyIndices.size} 条</div>
+            </div>
+          </div>
+        </div>
+        {passRateTrendData.length > 0 ? (
+          <SPCChart
+            points={passRateTrendData}
+            sigmaLevel={3}
+            unit="%"
+            yMax={100}
+            height={340}
             valueLabel="老化测试良品率"
           />
         ) : (
