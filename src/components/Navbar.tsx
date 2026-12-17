@@ -25,7 +25,7 @@ export default function Navbar() {
   };
 
   const links = [
-    { to: '/', label: '文章' },
+    { to: '/', label: '质量驾驶舱' },
     { to: '/gallery', label: '图片' },
     { to: '/stats', label: '生产统计' },
     { to: '/bolt-stats', label: '螺栓统计' },
