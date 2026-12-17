@@ -35,6 +35,12 @@ const barColor: Record<string, string> = {
   emerald: 'bg-emerald-500', amber: 'bg-amber-400', red: 'bg-red-500', indigo: 'bg-indigo-500',
 };
 
+/* ─── 模块级缓存：同一会话内切换页面回来秒开 ─── */
+let memCache: { key: string; records: DashRecord[] } | null = null;
+let lastFetchKey = '';
+let lastFetchTs = 0;
+const CACHE_TTL = 60_000; // 60 秒内不重复联网
+
 function MiniBar({ label, value, max, display, color }: {
   label: string; value: number; max: number; display: string; color: string;
 }) {
@@ -55,13 +61,36 @@ function MiniBar({ label, value, max, display, color }: {
 export default function HomePage() {
   const [records, setRecords] = useState<DashRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [selectedSheet, setSelectedSheet] = useState('__all__');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (force = false) => {
+    const isoUser = await getIsolatedUser();
+    const cacheKey = `dash_${isoUser.isIsolated && isoUser.userId ? isoUser.userId : 'shared'}`;
+
+    // 1. 先显示缓存（内存优先，其次 localStorage），避免白屏等待
+    if (!force) {
+      let cached: DashRecord[] | null = memCache?.key === cacheKey ? memCache.records : null;
+      if (!cached) {
+        try {
+          const raw = localStorage.getItem(cacheKey);
+          if (raw) cached = JSON.parse(raw) as DashRecord[];
+        } catch { /* 忽略损坏缓存 */ }
+      }
+      if (cached && cached.length > 0) {
+        setRecords(cached);
+        setLoading(false);
+        memCache = { key: cacheKey, records: cached };
+        // 缓存新鲜则直接返回，不再联网
+        if (lastFetchKey === cacheKey && Date.now() - lastFetchTs < CACHE_TTL) return;
+      }
+    }
+
+    // 2. 后台联网刷新
+    setRefreshing(true);
     setError('');
     try {
-      const isoUser = await getIsolatedUser();
       let sheetsQuery = supabase.from('sheets').select('id, name');
       if (isoUser.isIsolated && isoUser.userId) {
         sheetsQuery = sheetsQuery.eq('user_id', isoUser.userId);
@@ -72,25 +101,39 @@ export default function HomePage() {
       if (se) throw se;
       if (!sheetsData || sheetsData.length === 0) {
         setRecords([]);
+        memCache = { key: cacheKey, records: [] };
         return;
       }
       const sheetIds = sheetsData.map(s => s.id);
       const nameMap: Record<string, string> = {};
       sheetsData.forEach(s => { nameMap[s.id] = s.name; });
 
+      // 2a. 先拿总数
+      const { count, error: ce } = await supabase
+        .from('records')
+        .select('id', { count: 'exact', head: true })
+        .in('sheet_id', sheetIds);
+      if (ce) throw ce;
+
+      // 2b. 并行分页拉取（3 页同时请求，而非串行等待）
+      const pageSize = 1000;
+      const pageCount = Math.ceil((count ?? 0) / pageSize);
       let all: any[] = [];
-      let from = 0;
-      while (true) {
-        const { data, error: re } = await supabase
-          .from('records')
-          .select('*')
-          .in('sheet_id', sheetIds)
-          .order('created_at', { ascending: false })
-          .range(from, from + 999);
-        if (re) throw re;
-        if (data && data.length) all = all.concat(data);
-        if (!data || data.length < 1000) break;
-        from += 1000;
+      if (pageCount > 0) {
+        const pages = await Promise.all(
+          Array.from({ length: pageCount }, (_, i) =>
+            supabase
+              .from('records')
+              .select('*')
+              .in('sheet_id', sheetIds)
+              .order('created_at', { ascending: false })
+              .range(i * pageSize, i * pageSize + pageSize - 1)
+          )
+        );
+        for (const p of pages) {
+          if (p.error) throw p.error;
+          if (p.data?.length) all = all.concat(p.data);
+        }
       }
 
       const mapped: DashRecord[] = all.map(r => ({
@@ -127,34 +170,66 @@ export default function HomePage() {
         sheetName: nameMap[r.sheet_id] || '',
       }));
       setRecords(mapped);
+      memCache = { key: cacheKey, records: mapped };
+      lastFetchKey = cacheKey;
+      lastFetchTs = Date.now();
+      // localStorage 只存驾驶舱用得到的精简字段，减小体积
+      try {
+        const slim = mapped.map(({ id, sheetName, spec, workOrderNo, seq, entryDate,
+          designQty, actualQty, windingQty, goodQty, firstPassRate, reworkOrderNo, batchYieldRate,
+          defectShort, defectBurst, defectBottomConvex, defectVoltage, defectAppearance,
+          defectLeakage, defectHighCap, defectLowCap, defectDF, operator }) => ({
+          id, sheetName, spec, workOrderNo, seq, entryDate, designQty, actualQty, windingQty,
+          goodQty, firstPassRate, reworkOrderNo, batchYieldRate, defectShort, defectBurst,
+          defectBottomConvex, defectVoltage, defectAppearance, defectLeakage, defectHighCap,
+          defectLowCap, defectDF, operator,
+        }));
+        localStorage.setItem(cacheKey, JSON.stringify(slim));
+      } catch { /* 超量忽略 */ }
     } catch (e: any) {
       setError(e?.message ?? '数据加载失败');
     } finally {
+      setRefreshing(false);
       setLoading(false);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
+  /* 可选月份列表（按工作表名去重排序） */
+  const sheetNames = useMemo(() => {
+    const set = new Set<string>();
+    records.forEach(r => { if (r.sheetName) set.add(r.sheetName); });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }, [records]);
+
+  /* 当前查看范围的数据（全部 or 某月），所有统计基于此派生 */
+  const scoped = useMemo(
+    () => selectedSheet === '__all__' ? records : records.filter(r => r.sheetName === selectedSheet),
+    [records, selectedSheet]
+  );
+  const scopeLabel = selectedSheet === '__all__' ? '全部工作表合计' : selectedSheet;
+
   const s = useMemo(() => {
-    const n = records.length;
-    const totalDesign = records.reduce((a, r) => a + r.designQty, 0);
-    const totalActual = records.reduce((a, r) => a + r.actualQty, 0);
-    const totalGood = records.reduce((a, r) => a + r.goodQty, 0);
-    const totalWinding = records.reduce((a, r) => a + r.windingQty, 0);
+    const rs = scoped;
+    const n = rs.length;
+    const totalDesign = rs.reduce((a, r) => a + r.designQty, 0);
+    const totalActual = rs.reduce((a, r) => a + r.actualQty, 0);
+    const totalGood = rs.reduce((a, r) => a + r.goodQty, 0);
+    const totalWinding = rs.reduce((a, r) => a + r.windingQty, 0);
     const passRate = totalActual > 0 ? round2(totalGood / totalActual * 100) : 0;
     const avgLoss = totalDesign > 0 ? round2((totalActual - totalDesign) / totalDesign * 100) : 0;
     const bsb = totalWinding > 0
-      ? round2(records.reduce((a, r) => a + r.defectShort + r.defectBurst + r.defectBottomConvex, 0) / totalWinding * 100)
+      ? round2(rs.reduce((a, r) => a + r.defectShort + r.defectBurst + r.defectBottomConvex, 0) / totalWinding * 100)
       : 0;
-    const below98 = records.filter(r => r.firstPassRate < 98).length;
-    const reworkCount = records.filter(r => (r.reworkOrderNo || '').trim()).length;
-    const byRec = records.filter(r => (r.batchYieldRate || 0) > 0);
+    const below98 = rs.filter(r => r.firstPassRate < 98).length;
+    const reworkCount = rs.filter(r => (r.reworkOrderNo || '').trim()).length;
+    const byRec = rs.filter(r => (r.batchYieldRate || 0) > 0);
     const batchYieldAvg = byRec.length
       ? round2(byRec.reduce((a, r) => a + (r.batchYieldRate || 0), 0) / byRec.length) : 0;
 
     const defects = DEFECT_FIELDS
-      .map(f => ({ label: f.label, count: records.reduce((a, r) => a + (Number(r[f.key]) || 0), 0) }))
+      .map(f => ({ label: f.label, count: rs.reduce((a, r) => a + (Number(r[f.key]) || 0), 0) }))
       .sort((a, b) => b.count - a.count);
     const defectTotal = defects.reduce((a, d) => a + d.count, 0);
     let cum = 0;
@@ -168,7 +243,7 @@ export default function HomePage() {
     });
 
     const opMap: Record<string, { good: number; actual: number; count: number }> = {};
-    records.forEach(r => {
+    rs.forEach(r => {
       const name = (r.operator || '').trim() || '未填写';
       if (!opMap[name]) opMap[name] = { good: 0, actual: 0, count: 0 };
       opMap[name].good += r.goodQty;
@@ -185,13 +260,13 @@ export default function HomePage() {
       { label: '中压 160-400V', test: (v: number | null) => v !== null && v >= 160 && v < 400 },
       { label: '高压 ≥400V', test: (v: number | null) => v !== null && v >= 400 },
     ].map(l => {
-      const rs = records.filter(r => l.test(parseV(r.spec)));
-      const a = rs.reduce((acc, r) => acc + r.actualQty, 0);
-      const g = rs.reduce((acc, r) => acc + r.goodQty, 0);
-      return { label: l.label, count: rs.length, rate: a > 0 ? round2(g / a * 100) : 0 };
+      const list = rs.filter(r => l.test(parseV(r.spec)));
+      const a = list.reduce((acc, r) => acc + r.actualQty, 0);
+      const g = list.reduce((acc, r) => acc + r.goodQty, 0);
+      return { label: l.label, count: list.length, rate: a > 0 ? round2(g / a * 100) : 0 };
     });
 
-    const passTrend: TrendPoint[] = records.slice().reverse().map(r => ({
+    const passTrend: TrendPoint[] = rs.slice().reverse().map(r => ({
       label: r.workOrderNo || r.seq || '—',
       value: r.firstPassRate,
       date: r.entryDate,
@@ -199,7 +274,7 @@ export default function HomePage() {
     }));
 
     const monthMap: Record<string, { good: number; actual: number; count: number }> = {};
-    records.forEach(r => {
+    rs.forEach(r => {
       const name = r.sheetName || '未知工作表';
       if (!monthMap[name]) monthMap[name] = { good: 0, actual: 0, count: 0 };
       monthMap[name].good += r.goodQty;
@@ -216,7 +291,7 @@ export default function HomePage() {
       n, totalActual, totalGood, passRate, avgLoss, bsb, below98, reworkCount, batchYieldAvg,
       defectsCum, defectTotal, operators, layers, passTrend, monthTrend,
     };
-  }, [records]);
+  }, [scoped]);
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
@@ -224,32 +299,54 @@ export default function HomePage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-gray-900">🏭 质量驾驶舱</h1>
-          <p className="text-sm text-gray-500 mt-1">跨全部工作表汇总 · 核心 KPI / 关键趋势 / 绩效一屏监控</p>
+          <p className="text-sm text-gray-500 mt-1">核心 KPI / 关键趋势 / 绩效一屏监控</p>
         </div>
         <button
-          onClick={load}
-          disabled={loading}
+          onClick={() => load(true)}
+          disabled={loading || refreshing}
           className="px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
         >
-          {loading ? '加载中…' : '↻ 刷新数据'}
+          {loading || refreshing ? '更新中…' : '↻ 刷新数据'}
         </button>
       </div>
 
+      {/* 查看范围切换 */}
+      {!loading && sheetNames.length > 0 && (
+        <div className="flex items-center gap-3 flex-wrap bg-white border border-gray-200 rounded-xl px-4 py-3">
+          <span className="text-sm text-gray-600">查看范围</span>
+          <select
+            value={selectedSheet}
+            onChange={e => setSelectedSheet(e.target.value)}
+            className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+          >
+            <option value="__all__">全部工作表（总和）</option>
+            {sheetNames.map(name => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+          <span className="text-xs text-gray-400">
+            当前 {s.n.toLocaleString()} 条记录 · {refreshing ? '后台更新中…' : '数据已同步'}
+          </span>
+        </div>
+      )}
+
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg px-4 py-3">
-          数据加载失败：{error}
+          数据加载失败：{error}（当前显示的是缓存数据）
         </div>
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center h-64 text-gray-400 text-sm">正在加载全部工作表数据…</div>
-      ) : s.n === 0 ? (
+        <div className="flex items-center justify-center h-64 text-gray-400 text-sm">正在加载数据…</div>
+      ) : s.n === 0 && sheetNames.length === 0 ? (
         <div className="flex flex-col items-center justify-center h-64 text-gray-400 text-sm gap-2">
           <svg className="w-12 h-12 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
           </svg>
           <p>暂无数据，请先在「生产统计」导入 Excel 或录入记录</p>
         </div>
+      ) : s.n === 0 ? (
+        <div className="flex items-center justify-center h-64 text-gray-400 text-sm">「{scopeLabel}」暂无数据</div>
       ) : (
         <>
           {/* KPI 卡片 */}
@@ -257,7 +354,7 @@ export default function HomePage() {
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <div className="text-xs text-gray-500 mb-2">记录单数</div>
               <div className="text-2xl font-extrabold text-gray-800">{s.n.toLocaleString()}</div>
-              <div className="text-xs text-gray-400 mt-1">全部工作表合计</div>
+              <div className="text-xs text-gray-400 mt-1 truncate" title={scopeLabel}>{scopeLabel}</div>
             </div>
             <div className="bg-white border border-gray-200 rounded-xl p-4">
               <div className="text-xs text-gray-500 mb-2">总产量</div>
@@ -290,7 +387,7 @@ export default function HomePage() {
           <div className="bg-white border border-gray-200 rounded-xl p-5">
             <div className="flex items-baseline justify-between flex-wrap gap-2 mb-2">
               <h3 className="text-base font-bold text-gray-900">📈 老化、测试良品率趋势</h3>
-              <span className="text-xs text-gray-400">按记录顺序 · 低于 98% 自动标红</span>
+              <span className="text-xs text-gray-400">{scopeLabel} · 低于 98% 自动标红</span>
             </div>
             <div className="flex items-center gap-5 text-xs mb-2">
               <span className="text-gray-500">平均 <b className="text-gray-800">{fmt(s.passTrend.reduce((a, p) => a + p.value, 0) / (s.passTrend.length || 1))}%</b></span>
