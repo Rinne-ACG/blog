@@ -546,6 +546,9 @@ export default function StatsPage() {
   const [filterOpen, setFilterOpen] = useState<string | null>(null); // 当前打开筛选的列名
   const [filterValues, setFilterValues] = useState<Record<string, Set<string>>>({}); // 每列选中的值集合
 
+  /* ── SPC 控制图电压分组 ── */
+  const [spcVoltageGroup, setSpcVoltageGroup] = useState<'all' | 'low' | 'mid' | 'high'>('all');
+
   /* ── 列显示/隐藏状态 ── */
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(() => {
     try {
@@ -2059,8 +2062,24 @@ export default function StatsPage() {
   const passRateAvg = passRateTrendData.length > 0
     ? round2(passRateTrendData.reduce((s, p) => s + p.value, 0) / passRateTrendData.length) : 0;
 
-  // SPC 控制图统计量（当前工作表老化、测试良品率）
-  const passRateSPC = computeSPC(passRateTrendData.map((p) => p.value), 3);
+  // ═══ SPC 控制图（按电压分组过滤）═══
+  const spcRecords = sheetRecords.filter((r) => {
+    const v = parseSpecVoltage(r.spec);
+    if (spcVoltageGroup === 'low') return v !== null && v <= 120;
+    if (spcVoltageGroup === 'mid') return v !== null && v >= 160 && v < 400;
+    if (spcVoltageGroup === 'high') return v !== null && v >= 400;
+    return true; // all
+  });
+  const spcTrendData = spcRecords.map((r) => ({
+    label: r.workOrderNo || r.seq || '—',
+    value: r.firstPassRate,
+    date: r.entryDate,
+    seq: r.seq,
+  }));
+  const passRateSPC = computeSPC(spcTrendData.map((p) => p.value), 3);
+  const spcGroupLabels: Record<typeof spcVoltageGroup, string> = {
+    all: '全部电压', low: '低压 ≤120V', mid: '中压 160V-400V', high: '高压 ≥400V',
+  };
 
   const voltageDistribution = [
     { label: '≤120V（低压）',   count: lowVoltageRecords.length },
@@ -2530,28 +2549,52 @@ export default function StatsPage() {
               老化、测试良品率过程稳定性监控 · 中心线=均值，控制限=均值 ± 3σ
             </p>
           </div>
-          <div className="flex items-center gap-4 text-xs">
-            <div className="text-center">
-              <div className="text-gray-500">中心线 CL</div>
-              <div className="text-lg font-bold text-blue-600">{round2(passRateSPC.mean)}%</div>
-            </div>
-            <div className="text-center">
-              <div className="text-gray-500">标准差 σ</div>
-              <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.sigma)}</div>
-            </div>
-            <div className="text-center">
-              <div className="text-gray-500">上/下控制限</div>
-              <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.ucl)} / {round2(passRateSPC.lcl)}%</div>
-            </div>
-            <div className="text-center">
-              <div className="text-gray-500">异常点</div>
-              <div className={`text-lg font-bold ${passRateSPC.anomalyIndices.size > 0 ? 'text-red-500' : 'text-emerald-600'}`}>{passRateSPC.anomalyIndices.size} 条</div>
-            </div>
+          {/* 电压分组切换 */}
+          <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
+            {([
+              ['all', '全部'],
+              ['low', '低压 ≤120V'],
+              ['mid', '中压 160-400V'],
+              ['high', '高压 ≥400V'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setSpcVoltageGroup(key)}
+                className={`px-2.5 py-1 text-xs rounded-md transition ${
+                  spcVoltageGroup === key
+                    ? 'bg-white text-indigo-600 font-semibold shadow-sm'
+                    : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
-        {passRateTrendData.length > 0 ? (
+        <div className="flex items-center gap-4 text-xs mb-3">
+          <span className="text-gray-500">当前显示：<span className="font-semibold text-gray-700">{spcGroupLabels[spcVoltageGroup]}</span>（{spcTrendData.length} 条）</span>
+        </div>
+        <div className="flex items-center gap-4 text-xs mb-4">
+          <div className="text-center">
+            <div className="text-gray-500">中心线 CL</div>
+            <div className="text-lg font-bold text-blue-600">{round2(passRateSPC.mean)}%</div>
+          </div>
+          <div className="text-center">
+            <div className="text-gray-500">标准差 σ</div>
+            <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.sigma)}</div>
+          </div>
+          <div className="text-center">
+            <div className="text-gray-500">上/下控制限</div>
+            <div className="text-lg font-bold text-gray-700">{round2(passRateSPC.ucl)} / {round2(passRateSPC.lcl)}%</div>
+          </div>
+          <div className="text-center">
+            <div className="text-gray-500">异常点</div>
+            <div className={`text-lg font-bold ${passRateSPC.anomalyIndices.size > 0 ? 'text-red-500' : 'text-emerald-600'}`}>{passRateSPC.anomalyIndices.size} 条</div>
+          </div>
+        </div>
+        {spcTrendData.length > 0 ? (
           <SPCChart
-            points={passRateTrendData}
+            points={spcTrendData}
             sigmaLevel={3}
             unit="%"
             yMax={100}
@@ -2559,7 +2602,9 @@ export default function StatsPage() {
             valueLabel="老化测试良品率"
           />
         ) : (
-          <div className="flex items-center justify-center h-48 text-gray-400 text-sm">暂无数据，请导入 Excel 或手动录入</div>
+          <div className="flex items-center justify-center h-48 text-gray-400 text-sm">
+            {spcVoltageGroup === 'all' ? '暂无数据，请导入 Excel 或手动录入' : `当前工作表没有${spcGroupLabels[spcVoltageGroup]}的数据`}
+          </div>
         )}
       </div>
 
