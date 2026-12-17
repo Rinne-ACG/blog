@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import { supabase, getIsolatedUser } from '../lib/supabase';
 import type { ProductionRecord } from '../types';
+import TrendChart from '../components/TrendChart';
 
 
 /* ─── 工具函数 ─── */
@@ -2044,6 +2045,19 @@ export default function StatsPage() {
 
   const totalPassRate = totalActual > 0 ? round2(totalGood / totalActual * 100) : 0;
 
+  // ═══ 趋势图表数据（当前工作表每条记录的老化、测试良品率）═══
+  const passRateTrendData = sheetRecords.map((r) => ({
+    label: r.workOrderNo || r.seq || '—',
+    value: r.firstPassRate,
+    date: r.entryDate,
+    seq: r.seq,
+  }));
+  const passRateBelowCount = passRateTrendData.filter((p) => p.value < 99).length;
+  const passRateMin = passRateTrendData.length > 0
+    ? Math.min(...passRateTrendData.map((p) => p.value)) : 0;
+  const passRateAvg = passRateTrendData.length > 0
+    ? round2(passRateTrendData.reduce((s, p) => s + p.value, 0) / passRateTrendData.length) : 0;
+
   const voltageDistribution = [
     { label: '≤120V（低压）',   count: lowVoltageRecords.length },
     { label: '160V-400V（中压）', count: midVoltageRecords.length },
@@ -2462,6 +2476,46 @@ export default function StatsPage() {
 
           </div>
         )}
+
+      {/* ── 关键指标趋势图表 ── */}
+      <div className="mt-6 bg-white border border-gray-200 rounded-xl p-5">
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+          <div>
+            <h4 className="text-base font-bold text-gray-900">📈 关键指标趋势</h4>
+            <p className="text-xs text-gray-500 mt-1">当前工作表每条记录的老化、测试良品率 · 低于 <span className="font-semibold text-red-500">99%</span> 自动标红</p>
+          </div>
+          <div className="flex items-center gap-4 text-xs">
+            <div className="text-center">
+              <div className="text-gray-500">记录数</div>
+              <div className="text-lg font-bold text-gray-800">{passRateTrendData.length}</div>
+            </div>
+            <div className="text-center">
+              <div className="text-gray-500">平均良品率</div>
+              <div className="text-lg font-bold text-emerald-600">{passRateAvg}%</div>
+            </div>
+            <div className="text-center">
+              <div className="text-gray-500">最低良品率</div>
+              <div className={`text-lg font-bold ${passRateMin < 99 ? 'text-red-500' : 'text-gray-800'}`}>{passRateMin}%</div>
+            </div>
+            <div className="text-center">
+              <div className="text-gray-500">低于99%</div>
+              <div className={`text-lg font-bold ${passRateBelowCount > 0 ? 'text-red-500' : 'text-emerald-600'}`}>{passRateBelowCount} 条</div>
+            </div>
+          </div>
+        </div>
+        {passRateTrendData.length > 0 ? (
+          <TrendChart
+            points={passRateTrendData}
+            threshold={99}
+            unit="%"
+            yMax={100}
+            height={320}
+            valueLabel="老化测试良品率"
+          />
+        ) : (
+          <div className="flex items-center justify-center h-48 text-gray-400 text-sm">暂无数据，请导入 Excel 或手动录入</div>
+        )}
+      </div>
 
       {/* ── 汇总统计 ── */}
       <div className="mt-6 bg-white border border-gray-200 rounded-xl p-5">
