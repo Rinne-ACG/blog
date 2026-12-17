@@ -2550,38 +2550,63 @@ export default function StatsPage() {
                 <tr className="bg-gray-50">
                   <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">统计项</th>
                   <th className="px-3 py-2 text-right text-xs font-semibold text-gray-600">数值</th>
+                  <th className="px-3 py-2 text-center text-xs font-semibold text-gray-600">目标</th>
                   <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">计算说明</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="bg-white">
                   <td className="px-3 py-2 text-gray-800">平均损耗率</td>
-                  <td className="px-3 py-2 text-right font-medium text-gray-900">{avgLossRate}%</td>
+                  <td className={`px-3 py-2 text-right font-medium ${avgLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{avgLossRate}%</td>
+                  <td className="px-3 py-2 text-center whitespace-nowrap">
+                    <span className="text-xs text-gray-600">≧ -1.0%</span>
+                    <span className={`ml-1.5 text-xs ${avgLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{avgLossRate >= -1.0 ? '达标' : '未达标'}</span>
+                  </td>
                   <td className="px-3 py-2 text-gray-500 text-xs">(实际总产量 - 总设计数量) / 总设计数量 × 100%</td>
                 </tr>
                 <tr className="bg-gray-50">
                   <td className="px-3 py-2 text-gray-800">低压损耗 (≤120V)</td>
-                  <td className="px-3 py-2 text-right font-medium text-gray-900">{lowVoltageLossRate}%</td>
+                  <td className={`px-3 py-2 text-right font-medium ${lowVoltageLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{lowVoltageLossRate}%</td>
+                  <td className="px-3 py-2 text-center whitespace-nowrap">
+                    <span className="text-xs text-gray-600">≧ -1.0%</span>
+                    <span className={`ml-1.5 text-xs ${lowVoltageLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{lowVoltageLossRate >= -1.0 ? '达标' : '未达标'}</span>
+                  </td>
                   <td className="px-3 py-2 text-gray-500 text-xs">规格电压 ≤ 120V 记录的平均损耗率</td>
                 </tr>
                 <tr className="bg-white">
                   <td className="px-3 py-2 text-gray-800">中压损耗 (160V-400V)</td>
-                  <td className="px-3 py-2 text-right font-medium text-gray-900">{midVoltageLossRate}%</td>
+                  <td className={`px-3 py-2 text-right font-medium ${midVoltageLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{midVoltageLossRate}%</td>
+                  <td className="px-3 py-2 text-center whitespace-nowrap">
+                    <span className="text-xs text-gray-600">≧ -1.0%</span>
+                    <span className={`ml-1.5 text-xs ${midVoltageLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{midVoltageLossRate >= -1.0 ? '达标' : '未达标'}</span>
+                  </td>
                   <td className="px-3 py-2 text-gray-500 text-xs">160V ≤ 规格电压 &lt; 400V 记录的平均损耗率</td>
                 </tr>
                 <tr className="bg-gray-50">
                   <td className="px-3 py-2 text-gray-800">高压损耗 (≥400V)</td>
-                  <td className="px-3 py-2 text-right font-medium text-gray-900">{highVoltageLossRate}%</td>
+                  <td className={`px-3 py-2 text-right font-medium ${highVoltageLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{highVoltageLossRate}%</td>
+                  <td className="px-3 py-2 text-center whitespace-nowrap">
+                    <span className="text-xs text-gray-600">≧ -1.0%</span>
+                    <span className={`ml-1.5 text-xs ${highVoltageLossRate >= -1.0 ? 'text-emerald-600' : 'text-red-500'}`}>{highVoltageLossRate >= -1.0 ? '达标' : '未达标'}</span>
+                  </td>
                   <td className="px-3 py-2 text-gray-500 text-xs">规格电压 ≥ 400V 记录的平均损耗率</td>
                 </tr>
                 <tr className="bg-white">
                   <td className="px-3 py-2 text-gray-800">底凸短路爆破率</td>
-                  <td className="px-3 py-2 text-right font-medium text-gray-900">{totalBottomConvexShortBurstRate}%</td>
+                  <td className={`px-3 py-2 text-right font-medium ${totalBottomConvexShortBurstRate <= 1 ? 'text-emerald-600' : 'text-red-500'}`}>{totalBottomConvexShortBurstRate}%</td>
+                  <td className="px-3 py-2 text-center whitespace-nowrap">
+                    <span className="text-xs text-gray-600">≦ 1%</span>
+                    <span className={`ml-1.5 text-xs ${totalBottomConvexShortBurstRate <= 1 ? 'text-emerald-600' : 'text-red-500'}`}>{totalBottomConvexShortBurstRate <= 1 ? '达标' : '未达标'}</span>
+                  </td>
                   <td className="px-3 py-2 text-gray-500 text-xs">(短路+爆破+底凸) / 实际总产量 × 100%</td>
                 </tr>
                 <tr className="bg-gray-50">
                   <td className="px-3 py-2 text-gray-800">总老化、测试良品率</td>
-                  <td className="px-3 py-2 text-right font-medium text-indigo-600 font-semibold">{totalPassRate}%</td>
+                  <td className={`px-3 py-2 text-right font-semibold ${totalPassRate >= 99 ? 'text-emerald-600' : 'text-red-500'}`}>{totalPassRate}%</td>
+                  <td className="px-3 py-2 text-center whitespace-nowrap">
+                    <span className="text-xs text-gray-600">≧ 99%</span>
+                    <span className={`ml-1.5 text-xs ${totalPassRate >= 99 ? 'text-emerald-600' : 'text-red-500'}`}>{totalPassRate >= 99 ? '达标' : '未达标'}</span>
+                  </td>
                   <td className="px-3 py-2 text-gray-500 text-xs">良品数量 / 实际总产量 × 100%</td>
                 </tr>
               </tbody>
