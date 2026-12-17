@@ -8,6 +8,19 @@ type DashRecord = ProductionRecord & { sheetName?: string };
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const fmt = (n: number) => round2(n).toFixed(2);
 
+/* 解析作业员字段：去掉工序前缀，按分隔符拆成姓名数组
+   "钉卷：蒋巧林"        → ["蒋巧林"]
+   "钉卷：刘立波、蒋巧林" → ["刘立波", "蒋巧林"] */
+const parseOperators = (raw: string): string[] => {
+  let text = (raw || '').trim();
+  if (!text) return [];
+  // 取最后一个冒号后的内容（兼容中/英文冒号），避开工序名里的冒号
+  const colonIdx = Math.max(text.lastIndexOf('：'), text.lastIndexOf(':'));
+  if (colonIdx >= 0) text = text.slice(colonIdx + 1);
+  // 按常见分隔符拆分：顿号、逗号、斜杠、竖线、空白
+  return text.split(/[、,，/|｜\s]+/).map(s => s.trim()).filter(Boolean);
+};
+
 const DEFECT_FIELDS: { key: keyof ProductionRecord; label: string }[] = [
   { key: 'defectShort', label: '短路' },
   { key: 'defectBurst', label: '爆破' },
@@ -244,15 +257,26 @@ export default function HomePage() {
 
     const opMap: Record<string, { good: number; actual: number; count: number }> = {};
     rs.forEach(r => {
-      const name = (r.operator || '').trim() || '未填写';
-      if (!opMap[name]) opMap[name] = { good: 0, actual: 0, count: 0 };
-      opMap[name].good += r.goodQty;
-      opMap[name].actual += r.actualQty;
-      opMap[name].count += 1;
+      const names = parseOperators(r.operator);
+      const list = names.length > 0 ? names : ['未填写'];
+      // 多人合作：这一单的产量、良品数由各人均分
+      const share = 1 / list.length;
+      list.forEach(name => {
+        if (!opMap[name]) opMap[name] = { good: 0, actual: 0, count: 0 };
+        opMap[name].good += r.goodQty * share;
+        opMap[name].actual += r.actualQty * share;
+        opMap[name].count += 1;
+      });
     });
     const operators = Object.entries(opMap)
-      .map(([name, o]) => ({ name, count: o.count, rate: o.actual > 0 ? round2(o.good / o.actual * 100) : 0 }))
-      .sort((a, b) => b.rate - a.rate);
+      .map(([name, o]) => ({
+        name,
+        count: o.count,
+        actual: round2(o.actual),
+        good: round2(o.good),
+        rate: o.actual > 0 ? round2(o.good / o.actual * 100) : 0,
+      }))
+      .sort((a, b) => b.actual - a.actual);
 
     const parseV = (v: string) => { const num = parseFloat(v); return isNaN(num) ? null : num; };
     const layers = [
@@ -428,25 +452,39 @@ export default function HomePage() {
             <div className="bg-white border border-gray-200 rounded-xl p-5">
               <div className="flex items-baseline justify-between mb-4">
                 <h3 className="text-base font-bold text-gray-900">👷 作业员绩效对比</h3>
-                <span className="text-xs text-gray-400">按产量加权良品率</span>
+                <span className="text-xs text-gray-400">按产量排序 · 多人合作均分</span>
               </div>
               {s.operators.length > 0 ? (
                 <div className="max-h-80 overflow-auto">
-                  {s.operators.slice(0, 15).map(o => (
-                    <MiniBar
-                      key={o.name}
-                      label={`${o.name}（${o.count} 单）`}
-                      value={o.rate}
-                      max={100}
-                      display={`${fmt(o.rate)}%`}
-                      color={barColor[gauge(o.rate, 99, 98)]}
-                    />
-                  ))}
+                  {s.operators.slice(0, 15).map((o, i) => {
+                    const maxActual = s.operators[0].actual || 1;
+                    const gc = o.actual > 0 ? gauge(o.rate, 99, 98) : 'indigo';
+                    return (
+                      <div key={o.name} className="mb-2.5">
+                        <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                          <span className="text-gray-700 font-medium truncate">
+                            {i + 1}. {o.name}
+                            <span className="text-gray-400 font-normal">（{o.count} 单）</span>
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span className="text-gray-600">产量 <b className="text-indigo-600">{Math.round(o.actual).toLocaleString()}</b></span>
+                            <span className={`font-semibold ${gaugeText[gc]}`}>{o.actual > 0 ? fmt(o.rate) + '%' : '—'}</span>
+                          </span>
+                        </div>
+                        <div className="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
+                          <div className={`h-2.5 rounded-full ${barColor[gc]}`}
+                            style={{ width: `${Math.max(0, Math.min(100, o.actual / maxActual * 100))}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="h-40 flex items-center justify-center text-gray-400 text-sm">暂无作业员数据</div>
               )}
-              <p className="text-xs text-gray-400 mt-3">绿 ≥99% / 黄 98-99% / 红 &lt;98%（按良品数÷实际总数加权）</p>
+              <p className="text-xs text-gray-400 mt-3">
+                多人合作（如"刘立波、蒋巧林"）时该单产量与良品数由各人均分 · 良品率颜色：绿 ≥99% / 黄 98-99% / 红 &lt;98%
+              </p>
             </div>
           </div>
 
