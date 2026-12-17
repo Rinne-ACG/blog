@@ -9,7 +9,7 @@ export interface TrendPoint {
 
 interface TrendChartProps {
   points: TrendPoint[];
-  threshold?: number;      // 警戒阈值，默认 99
+  threshold?: number;      // 警戒阈值，默认 98
   unit?: string;           // 数值单位，默认 %
   yMin?: number;           // Y 轴下限（可选，默认按数据自适应）
   yMax?: number;           // Y 轴上限（可选）
@@ -30,7 +30,7 @@ interface TrendChartProps {
  */
 export default function TrendChart({
   points,
-  threshold = 99,
+  threshold = 98,
   unit = '%',
   yMin,
   yMax,

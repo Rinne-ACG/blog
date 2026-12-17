@@ -2052,7 +2052,7 @@ export default function StatsPage() {
     date: r.entryDate,
     seq: r.seq,
   }));
-  const passRateBelowCount = passRateTrendData.filter((p) => p.value < 99).length;
+  const passRateBelowCount = passRateTrendData.filter((p) => p.value < 98).length;
   const passRateMin = passRateTrendData.length > 0
     ? Math.min(...passRateTrendData.map((p) => p.value)) : 0;
   const passRateAvg = passRateTrendData.length > 0
@@ -2482,7 +2482,7 @@ export default function StatsPage() {
         <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
           <div>
             <h4 className="text-base font-bold text-gray-900">📈 关键指标趋势</h4>
-            <p className="text-xs text-gray-500 mt-1">当前工作表每条记录的老化、测试良品率 · 低于 <span className="font-semibold text-red-500">99%</span> 自动标红</p>
+            <p className="text-xs text-gray-500 mt-1">当前工作表每条记录的老化、测试良品率 · 低于 <span className="font-semibold text-red-500">98%</span> 自动标红</p>
           </div>
           <div className="flex items-center gap-4 text-xs">
             <div className="text-center">
@@ -2495,10 +2495,10 @@ export default function StatsPage() {
             </div>
             <div className="text-center">
               <div className="text-gray-500">最低良品率</div>
-              <div className={`text-lg font-bold ${passRateMin < 99 ? 'text-red-500' : 'text-gray-800'}`}>{passRateMin}%</div>
+              <div className={`text-lg font-bold ${passRateMin < 98 ? 'text-red-500' : 'text-gray-800'}`}>{passRateMin}%</div>
             </div>
             <div className="text-center">
-              <div className="text-gray-500">低于99%</div>
+              <div className="text-gray-500">低于98%</div>
               <div className={`text-lg font-bold ${passRateBelowCount > 0 ? 'text-red-500' : 'text-emerald-600'}`}>{passRateBelowCount} 条</div>
             </div>
           </div>
@@ -2506,7 +2506,7 @@ export default function StatsPage() {
         {passRateTrendData.length > 0 ? (
           <TrendChart
             points={passRateTrendData}
-            threshold={99}
+            threshold={98}
             unit="%"
             yMax={100}
             height={320}
